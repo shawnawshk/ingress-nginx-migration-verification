@@ -1,0 +1,24 @@
+# EnvoyProxy customizes the Envoy proxy deployment and its LoadBalancer Service.
+# On EKS, Envoy Gateway creates a Service type=LoadBalancer for the proxy pods.
+# Without these annotations, AWS provisions a Classic LB. The annotations below
+# instruct AWS LBC to provision an internal NLB with IP target type.
+#
+# internal scheme: NLB is only reachable within the VPC — not exposed to the internet.
+# This is the recommended configuration for PoC and security-sensitive deployments.
+#
+# This resource must live in the same namespace as the Envoy Gateway controller
+# (envoy-gateway-system) and is referenced by GatewayClass.parametersRef.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: poc-envoy-proxy
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        annotations:
+          service.beta.kubernetes.io/aws-load-balancer-type: "external"
+          service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+          service.beta.kubernetes.io/aws-load-balancer-scheme: "internal"

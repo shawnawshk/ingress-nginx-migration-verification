@@ -1,0 +1,8 @@
+# macOS
+.DS_Store
+
+# Helm temp files
+*.tgz
+
+# Local test artifacts
+/tmp/envoy-gw-pf.log

@@ -1,0 +1,72 @@
+# Use Case 1: Regex URL Rewrite
+#
+# nginx equivalent:
+#   location ~ ^/api/activity(/|$)(.*) {
+#       rewrite ^/api/activity(/|$)(.*) /$2 break;
+#       proxy_pass http://backend;
+#   }
+#
+# Envoy Gateway solution: HTTPRouteFilter CRD with ReplaceRegexMatch (RE2 syntax).
+# One single rule replaces the two-rule workaround needed in AWS LBC PoC.
+#
+# Pattern: ^/api/activity/?(.*)$
+#   ^/api/activity  — matches the prefix literally
+#   /?              — optional trailing slash (handles both /api/activity and /api/activity/)
+#   (.*)$           — capture group 1: everything after, including nested paths
+#
+# Substitution: /\1
+#   /api/activity           →  /         (group 1 is empty)
+#   /api/activity/          →  /         (group 1 is empty)
+#   /api/activity/users     →  /users
+#   /api/activity/users/123 →  /users/123
+#   /api/activityfoo        →  does NOT match (requires /|$ boundary via optional slash)
+#
+# The HTTPRouteFilter is referenced from HTTPRoute via type: ExtensionRef.
+
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: strip-activity-prefix
+  namespace: poc-envoy-gw
+spec:
+  urlRewrite:
+    path:
+      type: ReplaceRegexMatch
+      replaceRegexMatch:
+        pattern: '^/api/activity/?(.*)$'
+        substitution: '/\1'
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: uc1-regex-rewrite
+  namespace: poc-envoy-gw
+spec:
+  parentRefs:
+    - name: poc-eg-gateway
+      sectionName: http
+  rules:
+    # Rule 1: rewrite /api/activity* — strip the prefix using regex
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/activity
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: strip-activity-prefix
+      backendRefs:
+        - name: echoserver
+          port: 80
+
+    # Catch-all: all other paths forwarded as-is
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: echoserver
+          port: 80

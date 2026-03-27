@@ -1,0 +1,88 @@
+# Use Case 2: Request and Response Header Manipulation
+#
+# Unlike AWS LBC (fixed set of ~11 response headers, no request header injection),
+# Envoy Gateway fully supports RequestHeaderModifier and ResponseHeaderModifier
+# for arbitrary headers — direct equivalent of nginx proxy_set_header / add_header.
+#
+# nginx equivalent:
+#   proxy_set_header  X-Real-IP         $remote_addr;
+#   proxy_set_header  X-Custom-Tenant   "poc-tenant";
+#   proxy_set_header  X-Forwarded-Proto $scheme;
+#   add_header        X-Frame-Options   SAMEORIGIN always;
+#   add_header        Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+#   add_header        X-Content-Type-Options nosniff always;
+#   add_header        X-Custom-Response "envoy-gw-poc" always;
+#   more_clear_headers Server;
+#
+# Envoy format strings (e.g. %REQ(X-Forwarded-For)%) allow injecting dynamic values
+# from the request metadata — impossible with AWS LBC's static-only header values.
+
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: uc2-headers
+  namespace: poc-envoy-gw
+spec:
+  parentRefs:
+    - name: poc-eg-gateway
+      sectionName: http
+  rules:
+    # Rule 1: header-based routing — equivalent to nginx "if ($http_x_api_version = v2)"
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/v2
+          headers:
+            - name: X-API-Version
+              type: Exact
+              value: "v2"
+      backendRefs:
+        - name: echoserver
+          port: 80
+
+    # Rule 2: /api catch-all — inject request headers + set response headers
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      filters:
+        # --- Request header injection (proxy_set_header equivalent) ---
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              # Dynamic: inject client IP from X-Forwarded-For using Envoy format string.
+              # This is NOT possible with AWS LBC (static values only).
+              - name: X-Real-IP
+                value: "%REQ(X-Forwarded-For)%"
+              # Override the forwarded protocol header
+              - name: X-Forwarded-Proto
+                value: "%REQ(:scheme)%"
+            add:
+              # Static custom tenant header — equivalent to proxy_set_header X-Custom-Tenant
+              - name: X-Custom-Tenant
+                value: "poc-tenant"
+            remove:
+              # Strip the original Host before forwarding, if needed
+              - X-Envoy-Original-Path
+
+        # --- Response header injection (add_header equivalent) ---
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              # Security headers — same as AWS LBC but for ANY header, not just fixed set
+              - name: X-Frame-Options
+                value: "SAMEORIGIN"
+              - name: X-Content-Type-Options
+                value: "nosniff"
+              - name: Strict-Transport-Security
+                value: "max-age=31536000; includeSubDomains"
+              # Arbitrary custom response header — NOT possible with AWS LBC
+              - name: X-Custom-Response
+                value: "envoy-gw-poc"
+            remove:
+              # Remove server fingerprinting header — equivalent to more_clear_headers Server
+              - Server
+
+      backendRefs:
+        - name: echoserver
+          port: 80

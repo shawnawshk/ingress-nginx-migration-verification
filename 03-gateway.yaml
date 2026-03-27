@@ -1,0 +1,16 @@
+# Gateway provisions one NLB (via EnvoyProxy config) fronting the Envoy proxy pods.
+# A single HTTP listener is sufficient for this PoC.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: poc-eg-gateway
+  namespace: poc-envoy-gw
+spec:
+  gatewayClassName: envoy-gateway
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same

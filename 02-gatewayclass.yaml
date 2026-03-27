@@ -1,0 +1,13 @@
+# GatewayClass tells Envoy Gateway to manage any Gateway referencing this class.
+# The parametersRef attaches the EnvoyProxy config (NLB annotations, etc.).
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy-gateway
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: poc-envoy-proxy
+    namespace: envoy-gateway-system
